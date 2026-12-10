@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+.venv/
+*.nii.gz
+*.mha
+*.pt
+*.pth
+runs/
+cache/
+paper/*.aux
+paper/*.log
+paper/*.blg
+paper/*.out

@@ -1,0 +1,14 @@
+#!/bin/bash
+#PBS -N p1_heavy
+#PBS -j oe
+#PBS -l select=1:ncpus=12:mem=96gb:ngpus=1
+#PBS -l walltime=03:00:00
+# paper_v1 tasks 5-8 (validation patients only) + read-only w1 checkpoint epoch check. Writes only under paper_v1.
+set -uo pipefail
+O=/path/to/project/paper_v1
+export TORCH_HOME=$O/venv/torch_home OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
+cd $O
+echo "job $PBS_JOBID host $(hostname) start $(date)"; nvidia-smi --query-gpu=name,memory.used --format=csv
+$O/venv/bin/python -I $O/scripts/w1_ckpt_epochs.py > $O/work/w1_ckpt_epochs.txt 2>&1; echo "w1 ckpt rc=$?"
+$O/venv/bin/python -I $O/scripts/heavy_tasks.py --workers 10; echo "heavy rc=$?"
+echo "end $(date)"

@@ -1,0 +1,29 @@
+seed: 43
+spatial_mode: native_crop
+model:
+  gen_arch: unetpp_r34
+  in_slices: 5
+paths:
+  raw_data: /path/to/synthrad_hn
+  data: data_native_crop
+  split: splits/split_seed42.csv
+  checkpoints: checkpoints/unetpp_25d5_s43
+  logs: logs/unetpp_25d5_s43
+  predictions: results/predictions/unetpp_25d5_s43
+  metrics: results/unetpp_25d5_s43
+train:
+  epochs: 80
+  hours_per_model: 6.0
+  patience: 1000
+  batch_size: 16
+  val_batch_size: 4
+  lr: 0.0002
+  betas:
+  - 0.5
+  - 0.999
+  l1_lambda: 100
+  num_workers: 4
+  amp: true
+  lr_schedule: cosine
+  lr_min: 1.0e-06
+  ema_decay: 0.999

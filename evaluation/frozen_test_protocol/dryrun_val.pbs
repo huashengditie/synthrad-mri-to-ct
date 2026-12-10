@@ -1,0 +1,8 @@
+#!/bin/bash
+#PBS -N p1_dryrun
+#PBS -j oe
+#PBS -l select=1:ncpus=8:mem=64gb:ngpus=1
+#PBS -l walltime=02:00:00
+# DRY RUN of the frozen pipeline on the VALIDATION split only.
+P=/path/to/project/paper_v1
+bash $P/scripts/run_frozen.sh val $P/dryrun

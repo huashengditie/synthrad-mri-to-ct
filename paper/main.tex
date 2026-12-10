@@ -1,0 +1,156 @@
+\documentclass[runningheads]{llncs}
+%
+\usepackage[T1]{fontenc}
+\usepackage{graphicx,verbatim}
+\usepackage{color}
+\newcommand{\tbd}[1]{\textcolor{red}{\textbf{[TBD: #1]}}}
+\renewcommand{\topfraction}{0.9}
+\renewcommand{\bottomfraction}{0.6}
+\renewcommand{\textfraction}{0.08}
+%
+\begin{document}
+%
+\title{Stepwise Optimisation and Paired Validation of 2.5D MRI-to-CT Synthesis for Head and Neck Radiotherapy}
+\titlerunning{Stepwise Optimisation of 2.5D MRI-to-CT Synthesis}
+%
+\author{Baoyi Huang}
+\authorrunning{B. Huang}
+\institute{\texttt{github.com/huashengditie/synthrad-mri-to-ct}}
+
+\maketitle
+%
+\begin{abstract}
+Magnetic resonance imaging (MRI)-only radiotherapy needs a synthetic computed tomography (sCT) image for dose calculation. We optimised slice-based head and neck MRI-to-CT synthesis step by step on 221 paired patients from three centres of SynthRAD2025 (156 training, 34 validation, 31 test). On validation, replacing a 54M-parameter U-Net baseline by an 11M-parameter U-Net and then a 2.5D UNet++ with a ResNet-34 encoder lowered the body mean absolute error (MAE) from 83.5 to 79.8~HU; flip test-time augmentation, a three-model ensemble and a blend with a bone-weighted model lowered it to 77.8~HU. In one pre-specified test evaluation after freezing (on patients that earlier 3D reference runs had been scored on), the final model reached 75.3~HU against 81.6~HU for the baseline (difference $-6.3$~HU, 95\% CI $-7.2$ to $-5.5$; better in all 31 patients). Bone weighting traded soft-tissue for bone accuracy, and one centre remained much harder (114.5~HU against 58.2 and 60.7~HU). Post hoc, it beat a three-seed baseline ensemble by 4.4~HU, 3-fold cross-validation confirmed the architecture gain ($-5.5$~HU), neither a transformer bottleneck nor a hyperparameter search helped, and an unseen centre raised error by 15--46~HU.
+
+\keywords{Synthetic CT \and MRI-only radiotherapy \and Head and neck \and Image-to-image translation \and Validation.}
+\end{abstract}
+%
+\section{Introduction}
+Computed tomography (CT) is the reference image for radiotherapy planning because it provides the electron density needed for dose calculation. Magnetic resonance imaging (MRI) shows soft tissue better for delineating targets and organs at risk but lacks this information~\cite{edmund2017,boulanger2021}. Using both requires a registration that adds geometric uncertainty~\cite{texier2023}, and repeated CT adds dose and workload~\cite{rogowski2026}; a synthetic CT (sCT) from MRI avoids both. We address Task~1 (MRI-to-CT) of the SynthRAD2025 challenge for the head and neck~\cite{thummerer2025,rogowski2026}, with the mean absolute error (MAE) in Hounsfield units (HU) as the primary metric.
+
+Deep learning is widely used for this task~\cite{spadea2021,boulanger2021}, but in the head and neck air cavities lie next to thin, dense bone, MRI intensities have no physical scale, and the effect of each design choice is often unclear beyond run-to-run variation. Our goal was a network with fewer parameters than a standard large U-Net that matches or beats its accuracy, with the effect of each decision measured. We contribute (i)~a stepwise optimisation with single-factor ablations and repeated seeds, (ii)~paired validation and a single pre-specified test evaluation, and (iii)~an analysis of how loss weighting, ensembling and blending affect error and bone geometry.
+%
+\section{Related Work}
+\subsubsection{U-Net, 3D and GAN Methods.} Reviews group sCT methods into encoder--decoders, generative adversarial networks (GANs), transformers and diffusion models~\cite{spadea2021,boulanger2021,dayarathna2024}. U-Net encoder--decoders~\cite{ronneberger2015,siddique2021} and their variants with nested skips (UNet++)~\cite{zhou2018}, residual encoders~\cite{he2016} or self-configuration (nnU-Net)~\cite{isensee2021} train stably on the evaluation metric, need little data and infer quickly~\cite{han2017,dinkla2019}, although their L1 loss blurs thin bone~\cite{qi2020}. 3D networks~\cite{cicek2016,isensee2024} add through-plane context and lowered error in the pelvis~\cite{fu2019} and in dense bone~\cite{chen2022} at a higher memory cost, and 2.5D slice stacks keep part of that context at 2D cost~\cite{boussot2025}. GANs sharpen edges~\cite{isola2017,qi2020} and, as CycleGANs, need no registered pairs~\cite{zhu2017,wolterink2017}, but their adversarial term does not minimise MAE, can invent structure~\cite{cohen2018} and gave no clear advantage over paired training~\cite{boulanger2021,klages2020,peng2020,pesci2026,texier2023}. Transformers add global context~\cite{dalmaz2022,li2024} and diffusion models high fidelity~\cite{pan2024,mahdi2025,rombach2022}, at a higher compute cost and with minutes of sampling per volume~\cite{pan2024,ozbey2023}. In SynthRAD2025, the three best head and neck methods were paired U-Nets: 3D residual nnU-Nets with anatomy-aware losses~\cite{rogowski2026,gonzalez2025} and a 2.5D UNet++ ensemble with TTA~\cite{boussot2025} (our 3D reference runs: Table~\ref{tab:main}). With aligned pairs and 156 training patients, we use a 2.5D UNet++ with a residual encoder on the native grid: slice context at 2D cost without resampling, an L1 loss that optimises MAE directly, and bone weighting and blending against bone blur.
+
+\section{Method}
+Each step changed one factor of the previous model: network size, architecture with slice context (2.5D UNet++), test-time augmentation (TTA), ensembling and blending. The baseline and intermediate U-Nets are described in Sect.~\ref{sec:baselines}, and Fig.~\ref{fig:workflow} shows the workflow.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\textwidth]{figures/fig1_workflow.pdf}
+\caption{Workflow: patient split, preprocessing, stepwise models, inference with flip TTA, ensemble and blend, and evaluation with a single frozen test run.} \label{fig:workflow}
+\end{figure}
+
+\subsection{Network Architecture}
+\textbf{UNet++}: nested skip pathways~\cite{zhou2018} on a ResNet-34 encoder~\cite{he2016} trained from scratch (25.8M parameters), re-implemented after a top SynthRAD2025 design~\cite{boussot2025} without its perceptual loss or fold ensemble. In 2.5D, five adjacent axial slices (end slices repeated) form the input channels and the central CT slice is predicted; a single-slice (2D) version is an ablation and ensemble member.
+
+\subsection{Loss Function and Training Strategy}
+The loss was the L1 distance between predicted and reference CT over the training crop; in the bone-weighted UNet++, voxels above 300~HU in the reference CT had weight 2 and the sum was divided by the sum of weights. All models were trained for 80 epochs with Adam~\cite{kingma2015} (learning rate $2\times10^{-4}$, $\beta=(0.5, 0.999)$, batch size 16, cosine decay to $10^{-6}$, mixed precision), keeping the checkpoint of an exponential moving average of the weights (EMA, decay 0.999) with the lowest validation-slice body MAE. We kept 80 epochs because validation MAE was lowest at epochs 38--55 and then rose (Sect.~\ref{sec:results}), so longer training would only add overfitting. Training used seed 42; the 2.5D UNet++ was repeated with seed 43 and, after the test protocol had been frozen, seeds 44 and 45. The recipe was fixed in advance; a post hoc hyperparameter search (Sect.~\ref{sec:disc}) did not improve it (PyTorch 2.6, one A40 GPU per run).
+
+\subsection{Inference, Ensemble and Blend}
+Whole slices were predicted fully convolutionally, converted to HU, clipped to the training range, set to $-1024$~HU outside the patient region and stacked. TTA averaged predictions for the original and the left--right mirrored MRI. \textbf{ENS3} is the voxel-wise mean of three UNet++ models with TTA (2.5D seeds 42 and 43, and 2D), and \textbf{BLEND} $=0.7\times\mathrm{ENS3}+0.3\times$ the bone-weighted 2.5D UNet++ with TTA. A 0.01-step validation sweep put the optimum at 0.34, only 0.004~HU better than 0.3 and no better under leave-one-patient-out selection.
+
+\textbf{Rationale.} Head and neck sCTs underestimate cortical bone~\cite{singhrao2024}, so a bone-weighted second network targets this error without changing the main model. An ensemble gains by its members' disagreement~\cite{krogh1995}, here 4.0\% of squared error, most from the 2D member. Mixing input contexts~\cite{isensee2021,spadea2019} and averaging copies of one network trained with different seeds~\cite{honkamaa2025} are established, and one fixed blend weight bounds the voxel error by the members' weighted mean while limiting overfitting.
+
+%
+\section{Experiments}
+\subsection{Dataset Split and Preprocessing}
+We used the head and neck data (the main data): 221 paired MRI--CT volumes of the SynthRAD2025 Task~1 training set~\cite{thummerer2025} from centres A ($n=91$), C ($n=65$) and D ($n=65$); centres B and E contributed no head and neck MRI~\cite{thummerer2025}. Acquisition differed by centre (contrast-enhanced T1-weighted MRI; 3D gradient-echo Dixon at 3~T in A and D, a diagnostic 2D turbo spin-echo with a small field of view in C~\cite{thummerer2025}), but every patient received the same processing. The main data hold MRI z-scored to $[-3,3]$ ($-3$ as background) and CT on a common grid of $576\times352$ in-plane pixels and 41--136 axial slices (median 89). A centre-stratified split (seed 3406) gave 156/34/31 training/validation/test patients (A/C/D: 64/46/46, 14/10/10, 13/9/9).
+
+We defined the patient region as the voxels whose MRI exceeds the background ($>-2.999$). CT was clipped to $[-1024, 2000]$~HU and each MRI volume to its 0.5th--99.5th percentiles within this region, both then mapped linearly to $[-1,1]$; per-volume scaling removes intensity differences between centres. Slices with less than 1\% patient region were not used for training or checkpoint selection. Training used random $256\times256$ crops centred in the patient region, with the same random rotation ($\pm10^\circ$), scaling (0.9--1.1) and left--right flip (probability 0.5) for MRI and CT. These settings were fixed, not tuned: crops vary position and keep batches large, voxels above the 2000~HU clip add only 0.82~HU of body MAE, percentile clipping removes MRI outliers, and mild rotation and scaling mimic positioning.
+
+
+\subsection{Baseline and Intermediate Models}\label{sec:baselines}
+\textbf{U-Net, 54M} (baseline): the standard eight-level pix2pix U-Net generator~\cite{ronneberger2015,isola2017} ($4\times4$ strided convolutions, 64 base features, tanh output), the most used sCT generator~\cite{klages2020,peng2020,pesci2026}, taken from a public MRI-to-CT benchmark~\cite{pesci2026} and trained without a discriminator so that our L1 recipe isolates the architecture. \textbf{U-Net, 11M} (first step): four levels, each with one $3\times3$ convolution, batch normalisation and leaky ReLU (64--512 features), and a decoder with bilinear upsampling and skip connections. Both used our recipe.
+
+\begin{table}[!t]
+\caption{Patient means: body MAE on validation ($n=34$) and all metrics on the test set ($n=31$; SD of body MAE 27--30~HU). MAE in HU, HD95 in mm, MSE in $10^3$~HU$^2$. Best synthesis model in bold.}\label{tab:main}
+\centering\fontsize{7.3}{8.8}\selectfont
+\setlength{\tabcolsep}{1.9pt}
+\renewcommand{\arraystretch}{0.95}
+\begin{tabular}{lc@{\hspace{6pt}}cccccccccc}
+\hline
+ & Val. & \multicolumn{10}{c}{Test} \\
+\cline{3-12}
+ & Body & \multicolumn{4}{c}{MAE (HU)} & \multicolumn{2}{c}{Bone} & & & & \\
+Method & MAE & Body & Bone & Soft & Air & Dice & HD95 & PSNR & SSIM & MSE & LPIPS \\
+\hline
+Water floor & 323.1 & 325.8 & 663.8 & 62.8 & 837.9 & -- & -- & -- & -- & -- & -- \\
+Class-map floor$^\ddagger$ & 114.4 & 113.8 & 290.1 & 58.0 & 187.1 & -- & -- & -- & -- & -- & -- \\
+\hline
+U-Net, 54M & 83.5 & 81.6 & 213.2 & 48.9 & 112.0 & 0.780 & 6.12 & 28.09 & 0.859 & 32.6 & 0.112 \\
+U-Net, 11M & 81.8 & 80.2 & 208.5 & 48.5 & 109.7 & 0.787 & 6.13 & 28.18 & 0.862 & 32.7 & 0.109 \\
+UNet++ 2D & 81.2 & 79.4 & 202.5 & 48.6 & 108.9 & 0.796 & 5.78 & 28.24 & 0.865 & 32.5 & 0.110 \\
+UNet++ 2.5D & 79.8 & 77.5 & 194.4 & 48.0 & 105.6 & 0.805 & 5.83 & 28.41 & 0.869 & 31.1 & 0.108 \\
+\quad seed 43 & 80.1 & 77.5 & 196.3 & 47.8 & 105.8 & 0.801 & 5.82 & 28.40 & 0.868 & 31.1 & 0.109 \\
+\quad bone w.\ 2 & 80.0 & 77.5 & 178.7 & 50.3 & 106.5 & 0.812 & \textbf{4.67} & 28.43 & 0.869 & 30.7 & \textbf{0.105} \\
+\hline
+2.5D + TTA & 79.0 & 76.6 & 192.1 & 47.4 & 104.9 & 0.808 & 5.99 & 28.50 & 0.871 & 30.4 & 0.109 \\
+Bone w.\ 2 + TTA & 79.1 & 76.5 & \textbf{176.5} & 49.4 & 105.7 & \textbf{0.815} & 4.82 & 28.52 & 0.871 & 29.9 & 0.106 \\
+ENS3 & 78.1 & 75.7 & 191.4 & \textbf{46.3} & 104.2 & 0.809 & 6.21 & 28.62 & 0.873 & 29.4 & 0.111 \\
+BLEND$^*$ & \textbf{77.8} & \textbf{75.3} & 185.0 & 46.8 & \textbf{104.1} & 0.814 & 5.74 & \textbf{28.66} & \textbf{0.874} & \textbf{29.0} & 0.110 \\
+\hline
+\multicolumn{12}{l}{\textit{Reference runs, 50 epochs$^\dagger$}} \\
+2D U-Net, letterbox & -- & 93.3 & 249.7 & 57.9 & 120.5 & -- & -- & -- & -- & -- & -- \\
+3D U-Net & -- & 91.1 & 253.6 & 54.3 & 119.1 & -- & -- & -- & -- & -- & -- \\
+3D nnU-Net$\times$3 + anat. & -- & 88.7 & 218.1 & 54.9 & 122.4 & -- & -- & -- & -- & -- & -- \\
+3D latent diffusion & -- & 255.6 & 313.3 & 161.7 & 444.7 & -- & -- & -- & -- & -- & -- \\
+\hline
+\end{tabular}
+
+\smallskip\par\raggedright\footnotesize $^\ddagger$Uses the reference class map. $^*$Blend weight chosen on the validation patients. $^\dagger$Same split and scoring, 50 epochs, unpaired; letterboxing to $256\times256$ alone costs 28.4~HU; anat.: anatomy loss after the challenge winner~\cite{rogowski2026}.
+\end{table}
+
+\subsection{Evaluation Metrics and Statistics}
+One script scored all predictions within the patient region of the main data against the reference CT clipped to $[-1024, 3000]$~HU: MAE over this region (body MAE) and by reference-CT class (air below $-200$~HU, soft tissue, bone from 250~HU), mean squared error (MSE), bone Dice and 95th-percentile Hausdorff distance (HD95, 3D), peak signal-to-noise ratio (PSNR) and multi-scale structural similarity (MS-SSIM)~\cite{wang2003}, the last two computed with the challenge organisers' public evaluation code, slice-wise SSIM~\cite{wang2004} within the region and LPIPS~\cite{zhang2018}. Floors: a water-filled patient region and the true three-class map with training-set mean HU. A body segmentation mask instead of the patient region changed MAE by $<0.01$~HU. Paired comparisons give the mean per-patient difference, its 95\% bootstrap confidence interval (CI; 10\,000 resamples) and a Wilcoxon signed-rank test, Holm-corrected on validation across ten image and geometry metrics. A challenge-like ranking~\cite{rogowski2026} averaged bootstrap ranks on four MAEs, bone Dice and HD95.
+
+\subsubsection{Test Protocol.} Before scoring the test predictions, we fixed checkpoints, blend weight, hashed scripts and analysis (primary: BLEND against the 54M U-Net, body MAE; five sequential steps, Holm-corrected); the test patients were then scored once.
+%
+\section{Results and Discussion}\label{sec:results}
+\subsection{Quantitative Results}
+On the test set (Table~\ref{tab:main}), all synthesis models had a much lower body MAE than the water (325.8~HU) and class-map floors (113.8~HU). In the primary comparison, BLEND reached $75.3\pm27.2$~HU and the 54M U-Net $81.6\pm28.5$~HU, differing by $-6.3$~HU (95\% CI $-7.2$ to $-5.5$; exact Wilcoxon $p=9.3\times10^{-10}$, the smallest possible for 31 patients), with BLEND better in all 31 patients. BLEND also had the best PSNR, SSIM, MSE and MS-SSIM (0.952; baseline 0.945), and bone-weighted models led in bone MAE, Dice, HD95 and LPIPS.
+
+\begin{figure}[!tb]
+\centering
+\includegraphics[width=0.9\textwidth]{figures/fig2_paired.pdf}
+\caption{Paired mean differences, 95\% bootstrap CI (first minus second named; negative is better). Filled: Holm-adjusted $p<0.05$. Test: pre-specified body MAE steps. $^*$Blend weight chosen on validation.} \label{fig:paired}
+\end{figure}
+
+\subsubsection{Contribution of Each Step.}
+All five sequential steps lowered body MAE on both sets (Fig.~\ref{fig:paired}; test Holm-adjusted $p\le6\times10^{-4}$ each). Test changes were $-1.37$~HU for the smaller U-Net (better in 24/31 patients), $-2.80$~HU for the 2.5D UNet++ (27/31), $-0.87$~HU for TTA (30/31), $-0.90$~HU for the ensemble (29/31) and $-0.38$~HU for the blend (28/31): model changes gave 4.2 of the 6.3~HU gain and inference steps 2.1~HU. The 2D UNet++ (79.4~HU) lay between the 11M U-Net and the 2.5D model, so most of the second step came from neighbouring slices. Four seeds of the 2.5D UNet++ gave $79.96\pm0.14$~HU on validation (range 0.30~HU), a third of the TTA and ensemble gains but similar to the blend gain (0.32~HU; curves in Fig.~\ref{fig:curves}).
+
+\begin{figure}[!tb]
+\centering
+\includegraphics[width=0.9\textwidth]{figures/fig3_curves.pdf}
+\caption{Training logs (circles: kept epoch): (a) training L1 loss (other scale for the bone-weighted model); (b) validation MAE of the EMA weights, averaged over slices rather than patients and therefore not equal to Table~\ref{tab:main}. The first epochs lie above both y-ranges.} \label{fig:curves}
+\end{figure}
+
+\subsection{Qualitative Results and Failure Cases}\label{sec:qual}
+In the median (centre A; 62.6~HU, bone Dice 0.847) and worst (centre C) validation patients, errors formed thin bands at bone and air boundaries. On validation, BLEND's MAE within 3~mm of CT-derived air, soft-tissue and bone boundaries (48\% of the region) was 128.1~HU against 31.0~HU elsewhere, as in the challenge~\cite{rogowski2026}. In the failed case (159.9~HU, bone Dice 0.570), all models render dense posterior bone too dark, and its CT bone is offset from the MRI in some slices (148.8~HU after re-registration, Sect.~\ref{sec:comp}). Dark dense bone was systematic: BLEND's mean error was within $\pm75$~HU up to 500~HU but $-183$~HU at 1400--1500~HU, while voxels above the 2000~HU training clip added only 0.82~HU of body MAE.
+
+\subsection{Comparison and Analysis}\label{sec:comp}
+\subsubsection{Intensity Error and Bone Geometry.} On validation, doubling the bone weight left body MAE essentially unchanged ($+0.18$~HU, not significant) but lowered bone MAE by 16.9~HU in all 34 patients and HD95 by 1.31~mm, at the cost of soft tissue ($+2.37$~HU) and air ($+1.59$~HU). TTA and ensembling lowered MAE but raised HD95 (validation: $+0.25$ and $+0.30$~mm), and blending recovered 0.45~mm.
+
+\subsubsection{Ranking and 3D Pipelines.} BLEND ranked first among 26 validation runs in all 1000 bootstrap samples, ahead of the leading challenge recipe (3D residual nnU-Net~\cite{isensee2021,rogowski2026}, 300 epochs; 83.1~HU, bone HD95 0.60~mm lower). On test, the 3D reference runs (88.7 and 91.1~HU) stayed above even the 54M U-Net, which was 11.7~HU below the letterboxed 2D U-Net, more than the 2D-to-3D change there (2.2--4.6~HU): unpaired and under different budgets, resolution and recipe mattered more than 3D context.
+
+\subsubsection{Centres.} BLEND's body MAE in centres A, C and D was 58.2, 114.5 and 60.7~HU on test, the same pattern as the 54M U-Net and the challenge~\cite{rogowski2026}. Possible causes are centre C's small-field diagnostic MRI, which hampers alignment, its immobilisation~\cite{thummerer2025} and sequence (not tested). Post hoc, deforming each validation CT to its MRI with elastix~\cite{klein2010} changed BLEND's MAE by $-0.44$~HU, not its gain; the deformed and original CT differed by 28.3~HU (centre C 47.7~HU), which correlated with BLEND's error ($\rho=0.86$), so misalignment may add to centre C's error.
+
+\subsection{Discussion}\label{sec:disc}
+\textbf{Design gains versus centre shift.} Architecture, TTA, ensembling and blending together lowered test MAE by 6.3~HU, whereas a 2.5D UNet++ with TTA trained on two centres was worse on the third in every validation patient, by 21.8 (A), 46.2 (C) and 15.3~HU (D). The shift between centres may therefore matter more than further architecture optimisation, although holding out a centre also removed 30--41\% of the training patients, so the rise mixes domain shift, less data and acquisition differences (sequence, scanner, field of view).
+
+\textbf{Ensembling and efficiency.} A three-seed ensemble of the 54M U-Net gained only 1.24~HU, and BLEND still beat it by 4.43~HU (CI 3.48--5.32; 33/34 patients), so about 78\% of BLEND's gain is not ensembling; removing any component raised MAE by 0.10--0.32~HU. Fewer parameters did not cost accuracy, but parameters are not run time (41 vs 126~s per epoch for the 54M and 11M U-Nets), and BLEND's eight forward passes took 11.2 vs 0.8~s per volume for its last 2.1~HU.
+
+\textbf{Post hoc robustness checks.} In centre-stratified 3-fold cross-validation over the 190 non-test patients, the 2.5D UNet++ with TTA beat the 54M U-Net by 5.48~HU (CI $-5.91$ to $-5.08$; 186/190 patients; every fold and centre), as on test ($-5.0$~HU). Four transformer layers at the UNet++ bottleneck~\cite{dalmaz2022,li2024}, all else unchanged, gave no gain ($-0.01$~HU, CI $-0.41$ to $0.37$). A TPE search with Hyperband pruning (Optuna~\cite{akiba2019}) over six training hyperparameters (40 trials on 130/26 training patients) chose a learning rate of $2.3\times10^{-4}$, batch size 8 and EMA decay 0.99; retrained on 156 patients, it differed from our recipe by $-0.26$~HU with TTA (CI $-0.68$ to $0.16$), within the seed range (bone $-2.3$~HU), so we kept the frozen model.
+
+\textbf{Modularity and deployment.} Because TTA, ensembling and blending act on trained networks, each component can be replaced on its own and inference can follow compute needs: one 2.5D UNet++ for time-critical replanning, the full BLEND for offline planning.
+
+\textbf{Limitations and future work.} Validation errors are optimistic, the 3D reference runs had been scored on the test patients before our protocol was frozen, all test centres were seen in training, and dose was not assessed. The trade-off between intensity error and bone geometry suggests a spatially adaptive fusion whose weights follow anatomical region, tissue boundaries and uncertainty instead of one weight per volume. Further steps are dose evaluation, an unseen-centre test at fixed training size, registration-aware training for centre~C, dense-bone losses, and 2.5D versus 3D at an equal budget.
+%
+\section{Conclusion}
+Optimised one factor at a time and tested once, a 2.5D UNet++ with flip TTA, a small ensemble and a bone-weighted blend cut test error from 81.6 to 75.3~HU (all 31 patients better) with half the parameters per network; cross-validation confirmed the gain. Dense bone, centre~C and unseen centres remain the main errors.
+%
+%
+\bibliographystyle{splncs04}
+\bibliography{references}
+\end{document}

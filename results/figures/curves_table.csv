@@ -1,0 +1,7 @@
+run,source,n_epochs,restart_detected,selected_epoch,val_mae_hu_at_selected,val_mae_hu_last,train_l1_last,mean_epoch_sec,loss
+unet8_rec,/path/to/project/work_v4/v6_hu2000_e80/runs/unet8_rec_full/logs/history_unet.csv,80,False,55,72.65789010667976,72.76889803747984,0.01435314502114042,41.098749999999995,L1
+kunet_rec,/path/to/project/work_v4/v6_hu2000_e80/runs/kunet_rec_full/logs/history_unet.csv,80,False,46,71.04925327659979,71.43406375837607,0.013245338984894028,126.48499999999999,L1
+unetpp_d1,/path/to/project/work_v4/v6_hu2000_e80/runs/unetpp_d1_full/logs/history_unet.csv,80,False,46,70.18553228518647,70.92118584287601,0.012526100497803666,96.23875000000001,L1
+unetpp_25d5,/path/to/project/work_v4/v6_hu2000_e80/runs/unetpp_25d5_full/logs/history_unet.csv,80,False,39,69.1550103197636,69.82747202964228,0.011729089829969529,103.13,L1
+unetpp_25d5_s43,/path/to/project/work_v4/v6_hu2000_e80/runs/unetpp_25d5_s43_full/logs/history_unet.csv,80,False,39,69.38156047349665,69.98492242994321,0.011787216499553846,104.36375000000001,L1
+unetpp_25d5_bw,/path/to/project/work_v4/v6_hu2000_e80/runs/unetpp_25d5_bw_full/logs/history_unet.csv,80,False,38,69.24601834942035,69.94617886521644,0.01366206318414728,102.68000000000002,"L1, bone voxels weighted x2"

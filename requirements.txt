@@ -1,0 +1,16 @@
+# Training and inference (reported runs: Python 3.9.18, PyTorch 2.6.0+cu124, CUDA 12.4, NVIDIA A40).
+# Install torch first:  pip install torch==2.6.0 --index-url https://download.pytorch.org/whl/cu124
+# Versions of the other training packages were not recorded; any recent release should work.
+numpy
+scipy
+pandas
+nibabel
+pyyaml
+tqdm
+matplotlib
+scikit-image
+
+# Scoring environment of the reported numbers (Python 3.11.18); evaluation/ uses these:
+#   numpy==2.4.6  pandas==3.1.1  scipy==1.17.1  nibabel==5.5.0  scikit-image==0.26.0  matplotlib==3.11.2
+#   torch==2.6.0+cu124  torchvision==0.21.0+cu124  lpips==0.1.4 (AlexNet backbone, only for LPIPS)
+# Official PSNR / MS-SSIM: github.com/SynthRAD2025/evaluation @ 99e9ef4 (not included; MIT licence)

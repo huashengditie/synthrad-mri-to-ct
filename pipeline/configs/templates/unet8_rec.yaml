@@ -1,0 +1,30 @@
+# Experiment unet8_rec: the 54.4M 8-level U-Net of the first v4 round (R04), native 1 mm grid, 2-D input, v4 recipe.
+# Same recipe as the UNet++ members (cosine LR + EMA, 80 epochs, L1); only model.* and the output paths differ.
+# NOTE: the old R04 used a constant LR with early stopping (200 epochs, patience 30); here it gets the same recipe as all other members
+# so that the ladder compares one factor at a time. It is therefore not an exact copy of R04.
+seed: 42
+spatial_mode: native_crop
+model:
+  gen_arch: unet8
+paths:
+  raw_data: /path/to/synthrad_hn
+  data: data_native_crop
+  split: splits/split_seed42.csv
+  checkpoints: checkpoints/unet8_rec
+  logs: logs/unet8_rec
+  predictions: results/predictions/unet8_rec
+  metrics: results/unet8_rec
+train:
+  epochs: 80
+  hours_per_model: 6.0
+  patience: 1000
+  batch_size: 16
+  val_batch_size: 4
+  lr: 0.0002
+  betas: [0.5, 0.999]
+  l1_lambda: 100
+  num_workers: 4
+  amp: true
+  lr_schedule: cosine
+  lr_min: 0.000001
+  ema_decay: 0.999

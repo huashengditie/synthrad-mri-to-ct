@@ -1,0 +1,29 @@
+# Experiment unetpp_25d5: UNet++/ResNet-34, 5-slice 2.5D input (BreizhCT-style reference). Reference trial of the SynthRAD2025 3rd-place architecture family, trained on OUR split with OUR pipeline.
+# Same recipe as kunet_rec (cosine LR + EMA, 80 epochs, L1, native_crop); only model.* and output paths differ from kunet_rec.
+seed: 42
+spatial_mode: native_crop
+model:
+  gen_arch: unetpp_r34
+  in_slices: 5
+paths:
+  raw_data: /path/to/synthrad_hn
+  data: data_native_crop
+  split: splits/split_seed42.csv
+  checkpoints: checkpoints/unetpp_25d5
+  logs: logs/unetpp_25d5
+  predictions: results/predictions/unetpp_25d5   # -> <this>/unet/<case>.mha
+  metrics: results/unetpp_25d5
+train:
+  epochs: 80
+  hours_per_model: 6.0
+  patience: 1000
+  batch_size: 16
+  val_batch_size: 4
+  lr: 0.0002
+  betas: [0.5, 0.999]
+  l1_lambda: 100
+  num_workers: 4
+  amp: true
+  lr_schedule: cosine
+  lr_min: 0.000001
+  ema_decay: 0.999

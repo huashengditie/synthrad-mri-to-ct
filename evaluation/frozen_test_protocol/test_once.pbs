@@ -1,0 +1,14 @@
+#!/bin/bash
+#PBS -N p1_TEST
+#PBS -j oe
+#PBS -l select=1:ncpus=8:mem=64gb:ngpus=1
+#PBS -l walltime=02:00:00
+# ONE-TIME TEST EVALUATION (FREEZE.md). Refuses to run twice or if any frozen file changed.
+P=/path/to/project/paper_v1
+cd $P
+[ ! -e $P/TEST_SCORED.txt ] || { echo "REFUSED: TEST_SCORED.txt exists (test already scored)"; exit 3; }
+sha256sum -c --quiet $P/FREEZE.sha256 || { echo "REFUSED: a frozen file changed"; exit 4; }
+echo "{\"unsealed\": \"$(date '+%F %T %z')\", \"job\": \"$PBS_JOBID\", \"by\": \"FREEZE.md one-time test\"}" > $P/TEST_UNSEALED.json
+{ echo "test scoring started $(date '+%F %T %z') job $PBS_JOBID host $(hostname)"; echo "sha256 FREEZE.md: $(sha256sum $P/FREEZE.md | cut -d' ' -f1)"; echo "sha256 FREEZE.sha256: $(sha256sum $P/FREEZE.sha256 | cut -d' ' -f1)"; } > $P/TEST_SCORED.txt
+bash $P/scripts/run_frozen.sh test $P/test_results $P/TEST_UNSEALED.json
+echo "finished $(date '+%F %T %z')" >> $P/TEST_SCORED.txt
