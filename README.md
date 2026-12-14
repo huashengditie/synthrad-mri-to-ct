@@ -1,22 +1,22 @@
-# 2.5D MRI-to-CT synthesis for head and neck radiotherapy
+# 2.5D MRI-to-CT Synthesis for Head and Neck Radiotherapy
 
 Synthetic CT (sCT) from MRI for MRI-only radiotherapy planning, on the head and neck data of SynthRAD2025 Task 1 (221 patients, three centres). The model was optimised one factor at a time, every step was compared with paired statistics, and the held-out test set was scored once, after everything had been frozen.
 
 **Report:** [`paper/report.pdf`](paper/report.pdf) (LNCS format, 8-page body plus references; LaTeX source in `paper/`).
 
-## Result in one line
+## Result in One Line
 
 On 31 held-out test patients, the final model (**BLEND**) reached a body MAE of **75.3 HU** against **81.6 HU** for a 54M-parameter U-Net baseline trained with the same recipe: **−6.3 HU** (95% bootstrap CI −7.2 to −5.5; exact Wilcoxon p = 9.3 × 10⁻¹⁰), better in **31 of 31** patients, with half the parameters per network.
 
 ## Method
 
-| step | what |
+| Step | Description |
 |---|---|
-| network | UNet++ with a ResNet-34 encoder trained from scratch (25.8M parameters), L1 loss, 80 epochs, Adam, EMA 0.999 |
-| input | 5 adjacent axial slices (2.5D), native 1 mm grid, 256 × 256 training crops |
-| test-time augmentation | mean of the prediction and the left–right flipped prediction |
-| **ENS3** | voxel-wise mean of three TTA models: 2.5D seed 42, 2.5D seed 43, 2D (1 slice) |
-| bone specialist | same 2.5D UNet++, loss weight 2 for voxels above 300 HU |
+| Network | UNet++ with a ResNet-34 encoder trained from scratch (25.8M parameters), L1 loss, 80 epochs, Adam, EMA 0.999 |
+| Input | 5 adjacent axial slices (2.5D), native 1 mm grid, 256 × 256 training crops |
+| Test-time augmentation | Mean of the prediction and the left–right flipped prediction |
+| **ENS3** | Voxel-wise mean of three TTA models: 2.5D seed 42, 2.5D seed 43, 2D (1 slice) |
+| Bone specialist | Same 2.5D UNet++, loss weight 2 for voxels above 300 HU |
 | **BLEND** | `0.7 × ENS3 + 0.3 × bone specialist`; the weight was chosen on the 34 validation patients |
 
 Baseline for every comparison: a 54M-parameter pix2pix-style U-Net generator trained with the same L1 recipe.
@@ -25,7 +25,7 @@ Baseline for every comparison: a 54M-parameter pix2pix-style U-Net generator tra
 
 Patient means; body MAE in HU (lower is better). Each row adds one change to the row above it.
 
-| model | validation (n = 34) | test (n = 31) | test bone MAE | test bone Dice | test bone HD95 (mm) |
+| Model | Validation (n = 34) | Test (n = 31) | Test bone MAE | Test bone Dice | Test bone HD95 (mm) |
 |---|---|---|---|---|---|
 | U-Net 54M (baseline) | 83.50 | 81.62 | 213.2 | 0.780 | 6.12 |
 | U-Net 11M | 81.83 | 80.25 | 208.5 | 0.787 | 6.13 |
@@ -49,15 +49,15 @@ All numbers are copied from `results/test/stats_summary.csv`, `results/test/stat
 
 | | 54M U-Net (baseline) | UNet++ 2.5D | BLEND |
 |---|---|---|---|
-| parameters per network | 54M | 25.8M | 4 UNet++ networks (~25.8M each) |
-| training time per epoch (median, one NVIDIA A40) | 41 s | 103 s (≈ 2.3 h for 80 epochs) | — |
-| inference per volume | — | 0.8 s | 11.2 s (8 forward passes) |
-| test body MAE | 81.6 HU | 77.5 HU | 75.3 HU |
+| Parameters per network | 54M | 25.8M | 4 UNet++ networks (~25.8M each) |
+| Training time per epoch (median, one NVIDIA A40) | 41 s | 103 s (≈ 2.3 h for 80 epochs) | — |
+| Inference per volume | — | 0.8 s | 11.2 s (8 forward passes) |
+| Test body MAE | 81.6 HU | 77.5 HU | 75.3 HU |
 
 - **Where the gain comes from:** a three-seed ensemble of the 54M baseline gained only 1.24 HU, and BLEND still beat it by 4.43 HU. So about 78% of BLEND's gain comes from the design, not from ensembling.
 - **Choosing at deployment:** the components act on trained networks, so inference can follow the compute budget. A single 2.5D UNet++ suits time-critical replanning; the full BLEND suits offline planning, where its last 2.1 HU costs about 10 s more per patient.
 
-## Evaluation protocol
+## Evaluation Protocol
 
 - **Scoring region:** everything is scored inside the patient region (`MRI > −2.999`) against the reference CT clipped to [−1024, 3000] HU.
 - **Metrics:** body MAE; MAE by tissue class (air < −200 HU, soft tissue, bone ≥ 250 HU); bone Dice; 3D bone HD95 at the true voxel spacing; plus the official SynthRAD2025 image metrics.
@@ -68,7 +68,7 @@ All numbers are copied from `results/test/stats_summary.csv`, `results/test/stat
   - `evaluation/frozen_test_protocol/` holds the exact scripts of that one-time run.
 - **Self-test:** `python evaluation/selftest_validate.py` runs 51 checks of the scorer on synthetic data, with no patient data needed.
 
-## Repository layout
+## Repository Layout
 
 ```
 paper/                     report.pdf, LaTeX source, figures, LNCS class files
